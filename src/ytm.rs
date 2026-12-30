@@ -3749,6 +3749,15 @@ fn lone_count(s: &str) -> Option<u64> {
     count_and_rest(s).filter(|(_, rest)| !rest.contains(|c: char| c.is_ascii_digit())).map(|(n, _)| n)
 }
 
+/// Whether `s` is the tail of an Indian-grouped number: groups of two digits,
+/// then a final group of three, as in "50,622" or "00,00,000".
+fn indian_grouping_tail(s: &str) -> bool {
+    let groups: Vec<&str> = s.split(',').collect();
+    groups.len() >= 2
+        && groups[..groups.len() - 1].iter().all(|g| g.len() == 2 && g.bytes().all(|d| d.is_ascii_digit()))
+        && groups[groups.len() - 1].bytes().take_while(|d| d.is_ascii_digit()).count() == 3
+}
+
 /// [`count`], and the text after its number.
 fn count_and_rest(orig: &str) -> Option<(u64, &str)> {
     let start = orig.find(|c: char| c.is_ascii_digit())?;
@@ -3759,7 +3768,10 @@ fn count_and_rest(orig: &str) -> Option<(u64, &str)> {
         let digits_after = s[next..].bytes().take_while(|d| d.is_ascii_digit()).count();
         match c {
             '0'..='9' => num.push(c),
-            ',' | '.' | '\u{a0}' | '\u{202f}' if !fraction && digits_after == 3 => {}
+            ',' | '.' | ' ' | '\u{a0}' | '\u{202f}' if !fraction && digits_after == 3 => {}
+            // Indian grouping: 69,50,622 and 1,00,00,000. Groups of two digits
+            // before a final group of three are grouping, not a decimal point.
+            ',' if !fraction && digits_after == 2 && indian_grouping_tail(&s[next..]) => {}
             ',' | '.' if !fraction && digits_after > 0 => {
                 fraction = true;
                 num.push('.');
@@ -5572,6 +5584,9 @@ mod tests {
         assert_eq!(count("2.2\u{a0}lakh\u{a0}plays"), Some(220_000));
         assert_eq!(count("5.5\u{a0}crore\u{a0}plays"), Some(55_000_000));
         assert_eq!(count("373\u{a0}crore\u{a0}plays"), Some(3_730_000_000));
+        assert_eq!(count("69,50,622 plays"), Some(6_950_622));
+        assert_eq!(count("1,00,00,000 plays"), Some(10_000_000));
+        assert_eq!(count("221 259 plays"), Some(221_259));
         // Disambiguations: mil vs mil., Turkish B vs English B, Kazakh Cyrillic м vs Latin m.
         assert_eq!(count("55\u{a0}mil.\u{a0}přehrání"), Some(55_000_000));
         assert_eq!(count("221\u{a0}mil reproduções"), Some(221_000));
